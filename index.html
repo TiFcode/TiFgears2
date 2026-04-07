@@ -178,87 +178,91 @@
 
   const CHALLENGES = [
     {
-      name: 'Hard Bridge',
-      goal: 'Connect driver to target using exactly 3 free gears, and make target spin in the SAME direction.',
-      stock: [0, 1, 2],
+      name: 'Precision Bridge',
+      goal: 'Use exactly 4 free gears. Target must spin in the SAME direction and at exactly 1.00× speed.',
+      stock: [0, 1, 2, 3],
       setup() {
-        addFixedGear(window.innerWidth * 0.16, window.innerHeight * 0.50, 2, 'driver');
-        addFixedGear(window.innerWidth * 0.84, window.innerHeight * 0.50, 2, 'target');
+        addFixedGear(window.innerWidth * 0.14, window.innerHeight * 0.50, 2, 'driver');
+        addFixedGear(window.innerWidth * 0.86, window.innerHeight * 0.50, 2, 'target');
       },
       check() {
         const placed = movableGears();
-        if (placed.length !== 3) return fail('Use exactly 3 extra gears.');
+        if (placed.length !== 4) return fail('Use exactly 4 extra gears.');
         if (!ensureConnected()) return fail('Build one continuous gear train.');
         if (shortestPathParity() % 2 !== 0) return fail('Same direction needs an even number of links.');
-        return success('Perfect bridge.');
+        const ratio = calculateTargetRatio();
+        if (Math.abs(ratio - 1) > 0.01) return fail(`Need exact 1.00× speed, not ${ratio.toFixed(2)}×.`);
+        return success('Perfect 1:1 transmission.');
       }
     },
     {
-      name: 'Fast Same Direction',
-      goal: 'Make target spin FASTER than driver and in the SAME direction, using all tray gears.',
-      stock: [3, 1, 0, 0],
+      name: 'Fast Same Direction+',
+      goal: 'Use ALL tray gears. Target must spin faster than 2.00× AND in the SAME direction.',
+      stock: [3, 2, 1, 0, 0],
       setup() {
-        addFixedGear(window.innerWidth * 0.18, window.innerHeight * 0.52, 3, 'driver');
-        addFixedGear(window.innerWidth * 0.82, window.innerHeight * 0.48, 1, 'target');
+        addFixedGear(window.innerWidth * 0.16, window.innerHeight * 0.54, 3, 'driver');
+        addFixedGear(window.innerWidth * 0.84, window.innerHeight * 0.46, 0, 'target');
       },
       check() {
         if (tray.children.length !== 0) return fail('Use every gear from the tray.');
         if (!ensureConnected()) return fail('Driver and target are not connected.');
         if (shortestPathParity() % 2 !== 0) return fail('Target still spins opposite.');
         const ratio = calculateTargetRatio();
-        if (ratio <= 1.15) return fail('Target must be clearly faster.');
+        if (ratio <= 2.0) return fail(`Need more than 2.00×, currently ${ratio.toFixed(2)}×.`);
         return success(`Excellent — ${ratio.toFixed(2)}× and same direction.`);
       }
     },
     {
-      name: 'Slow Opposite',
-      goal: 'Make target spin SLOWER than driver and in the OPPOSITE direction, with exactly 2 free gears.',
-      stock: [1, 3, 0],
+      name: 'Slow Opposite+',
+      goal: 'Use exactly 3 free gears. Target must spin opposite and slower than 0.60×.',
+      stock: [1, 3, 2, 0],
       setup() {
-        addFixedGear(window.innerWidth * 0.22, window.innerHeight * 0.54, 1, 'driver');
-        addFixedGear(window.innerWidth * 0.78, window.innerHeight * 0.46, 3, 'target');
+        addFixedGear(window.innerWidth * 0.20, window.innerHeight * 0.56, 1, 'driver');
+        addFixedGear(window.innerWidth * 0.80, window.innerHeight * 0.44, 3, 'target');
       },
       check() {
         const placed = movableGears();
-        if (placed.length !== 2) return fail('Use exactly 2 gears.');
+        if (placed.length !== 3) return fail('Use exactly 3 gears.');
         if (!ensureConnected()) return fail('Connect the train first.');
         if (shortestPathParity() % 2 !== 1) return fail('Target must spin opposite.');
         const ratio = calculateTargetRatio();
-        if (ratio >= 0.9) return fail('Target must be noticeably slower.');
-        return success(`Nice — opposite and only ${ratio.toFixed(2)}× speed.`);
+        if (ratio >= 0.6) return fail(`Need slower than 0.60×, currently ${ratio.toFixed(2)}×.`);
+        return success(`Opposite and very slow at ${ratio.toFixed(2)}×.`);
       }
     },
     {
-      name: 'Use All + Fast',
-      goal: 'Use ALL gears and make target at least 1.5× faster than driver.',
-      stock: [3, 2, 1, 0],
+      name: 'Use All + Exact Fast',
+      goal: 'Use ALL gears. Target must be between 1.90× and 2.10× faster.',
+      stock: [3, 2, 1, 1, 0],
       setup() {
-        addFixedGear(window.innerWidth * 0.16, window.innerHeight * 0.52, 3, 'driver');
-        addFixedGear(window.innerWidth * 0.84, window.innerHeight * 0.48, 0, 'target');
+        addFixedGear(window.innerWidth * 0.14, window.innerHeight * 0.52, 3, 'driver');
+        addFixedGear(window.innerWidth * 0.86, window.innerHeight * 0.48, 0, 'target');
       },
       check() {
         if (tray.children.length !== 0) return fail('All tray gears must be placed.');
         if (!ensureConnected()) return fail('Everything must end in one working train.');
         const ratio = calculateTargetRatio();
-        if (ratio <= 1.5) return fail('Target must be at least 1.5× faster.');
-        return success(`Machine complete — ${ratio.toFixed(2)}× faster.`);
+        if (ratio < 1.9 || ratio > 2.1) return fail(`Need near 2.00×, currently ${ratio.toFixed(2)}×.`);
+        return success(`Machine tuned to ${ratio.toFixed(2)}×.`);
       }
     },
     {
-      name: 'Master Constraint',
-      goal: 'Use exactly 4 free gears. Target must spin slower AND in the SAME direction.',
-      stock: [0, 1, 2, 3],
+      name: 'Master Constraint++',
+      goal: 'Use exactly 5 free gears. Target must spin slower than 0.70×, in the SAME direction, and all placed gears must be part of the chain.',
+      stock: [0, 1, 1, 2, 3],
       setup() {
-        addFixedGear(window.innerWidth * 0.15, window.innerHeight * 0.48, 0, 'driver');
-        addFixedGear(window.innerWidth * 0.85, window.innerHeight * 0.52, 3, 'target');
+        addFixedGear(window.innerWidth * 0.13, window.innerHeight * 0.48, 0, 'driver');
+        addFixedGear(window.innerWidth * 0.87, window.innerHeight * 0.52, 3, 'target');
       },
       check() {
         const placed = movableGears();
-        if (placed.length !== 4) return fail('Use exactly 4 gears.');
+        if (placed.length !== 5) return fail('Use exactly 5 gears.');
         if (!ensureConnected()) return fail('Create one connected mechanism.');
         if (shortestPathParity() % 2 !== 0) return fail('Same direction is required.');
         const ratio = calculateTargetRatio();
-        if (ratio >= 0.85) return fail('Target is still too fast. Make it slower.');
+        if (ratio >= 0.7) return fail(`Need below 0.70×, currently ${ratio.toFixed(2)}×.`);
+        const usedInChain = countGearsInDriverTargetChain();
+        if (usedInChain !== gears.length) return fail('Every placed gear must belong to the active driver-target chain.');
         return success(`Master solved — same direction at ${ratio.toFixed(2)}×.`);
       }
     }
@@ -464,6 +468,24 @@
       for (const next of cur.meshes) queue.push([next, d + 1]);
     }
     return Infinity;
+  }
+
+  function countGearsInDriverTargetChain() {
+    checkMeshing();
+    const start = findByRole('driver');
+    const target = findByRole('target');
+    if (!start || !target) return 0;
+    const queue = [start];
+    const visited = new Set();
+    while (queue.length) {
+      const cur = queue.shift();
+      if (!cur || visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      for (const next of cur.meshes) {
+        if (!visited.has(next.id)) queue.push(next);
+      }
+    }
+    return visited.has(target.id) ? visited.size : 0;
   }
 
   function calculateTargetRatio() {
