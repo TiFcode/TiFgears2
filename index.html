@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>TiFgears2</title>
+<meta property="og:title" content="TiFgears2">
+<meta property="og:description" content="Gear challenge game with missions and mechanical puzzles.">
+<meta property="og:type" content="website">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(251,191,36,0.12), transparent 30%),
+      radial-gradient(circle at 80% 25%, rgba(96,165,250,0.15), transparent 28%),
+      linear-gradient(180deg, #0f172a 0%, #111827 45%, #1f2937 100%);
+    color: white;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #canvas {
+    position: absolute; inset: 0;
+  }
+  .gear {
+    position: absolute;
+    cursor: grab;
+    will-change: transform;
+    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.45));
+  }
+  .gear.dragging { cursor: grabbing; z-index: 9999 !important; }
+  .gear.locked { filter: drop-shadow(0 0 14px rgba(251,191,36,0.65)); }
+  .gear.driver { filter: drop-shadow(0 0 14px rgba(52,211,153,0.7)); }
+  .gear.target { filter: drop-shadow(0 0 14px rgba(96,165,250,0.72)); }
+
+  .topbar {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    z-index: 10000; width: min(980px, calc(100vw - 20px));
+    display: grid; grid-template-columns: 1.3fr auto; gap: 12px;
+    align-items: start;
+  }
+  .panel {
+    background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(255,255,255,0.1);
+    backdrop-filter: blur(12px);
+    border-radius: 22px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.28);
+  }
+  .mission {
+    padding: 16px 18px;
+  }
+  .mission h1 { font-size: clamp(22px, 3vw, 30px); margin-bottom: 6px; }
+  .mission p { color: rgba(255,255,255,0.78); font-size: 14px; margin-bottom: 8px; }
+  .mission .goal {
+    font-size: clamp(16px, 2vw, 20px);
+    font-weight: 800;
+    color: #fde68a;
+  }
+  .stats {
+    margin-top: 10px;
+    display: flex; gap: 10px; flex-wrap: wrap;
+  }
+  .pill {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 999px; padding: 9px 12px; font-size: 13px; font-weight: 700;
+  }
+  .controls {
+    padding: 14px;
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end;
+  }
+  button {
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.09);
+    color: white; padding: 11px 15px; border-radius: 999px;
+    font-size: 14px; font-weight: 800; cursor: pointer;
+    transition: transform .12s ease, background .18s ease;
+  }
+  button:active { transform: scale(0.96); }
+  button.primary { background: linear-gradient(135deg, #22c55e, #0ea5e9); }
+
+  .tray {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    z-index: 10000; width: min(820px, calc(100vw - 20px)); padding: 14px;
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+  }
+  .tray-item {
+    min-width: 96px;
+    text-align: center;
+    padding: 10px 12px;
+    border-radius: 18px;
+    background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(255,255,255,0.1);
+    font-weight: 800; font-size: 14px; cursor: pointer;
+  }
+  .tray-item small { display: block; color: rgba(255,255,255,0.68); font-size: 11px; margin-top: 4px; }
+
+  #toast {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 12000; background: rgba(15,23,42,0.92); color: white;
+    padding: 16px 22px; border-radius: 20px; font-size: 28px; font-weight: 900;
+    border: 1px solid rgba(255,255,255,0.12); opacity: 0; pointer-events: none;
+  }
+  #toast.show { animation: pop 1s ease; }
+
+  .hint {
+    position: fixed; bottom: 102px; left: 50%; transform: translateX(-50%);
+    color: rgba(255,255,255,0.55); font-size: 13px; z-index: 10000;
+    text-align: center;
+  }
+  @keyframes pop {
+    0% { opacity: 0; transform: translate(-50%, -40%) scale(0.8); }
+    20%, 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -62%) scale(1.06); }
+  }
+  @media (max-width: 760px) {
+    .topbar { grid-template-columns: 1fr; }
+    .controls { justify-content: center; }
+    .tray { bottom: 10px; }
+    .hint { bottom: 126px; width: calc(100vw - 24px); }
+  }
+</style>
+</head>
+<body>
+<div id="canvas"></div>
+
+<div class="topbar">
+  <div class="panel mission">
+    <h1>⚙️ TiFgears2</h1>
+    <p>Mechanical puzzle challenges. Build a working gear train to satisfy the mission.</p>
+    <div class="goal" id="goalText">Goal loads here…</div>
+    <div class="stats">
+      <div class="pill">Level <span id="levelLabel">1</span></div>
+      <div class="pill">Placed <span id="placedLabel">0</span></div>
+      <div class="pill">Status <span id="statusLabel">Waiting</span></div>
+    </div>
+  </div>
+  <div class="panel controls">
+    <button id="runBtn" class="primary">▶️ Run</button>
+    <button id="checkBtn">✅ Check</button>
+    <button id="resetBtn">🔄 Reset Level</button>
+    <button id="nextBtn">⏭️ Next Challenge</button>
+  </div>
+</div>
+
+<div class="hint">Drag gears into place. Green gear = driver. Blue gear = target. Meshed gears spin in opposite directions.</div>
+<div class="panel tray" id="tray"></div>
+<div id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const goalText = document.getElementById('goalText');
+  const levelLabel = document.getElementById('levelLabel');
+  const placedLabel = document.getElementById('placedLabel');
+  const statusLabel = document.getElementById('statusLabel');
+  const tray = document.getElementById('tray');
+  const toast = document.getElementById('toast');
+
+  const COLORS = [
+    { body: '#f59e0b', teeth: '#d97706', accent: '#fcd34d' },
+    { body: '#60a5fa', teeth: '#2563eb', accent: '#bfdbfe' },
+    { body: '#34d399', teeth: '#059669', accent: '#a7f3d0' },
+    { body: '#f87171', teeth: '#dc2626', accent: '#fecaca' },
+    { body: '#c084fc', teeth: '#7c3aed', accent: '#e9d5ff' },
+    { body: '#94a3b8', teeth: '#475569', accent: '#e2e8f0' }
+  ];
+  const GEAR_SIZES = [
+    { radius: 38, teeth: 10, label: 'S' },
+    { radius: 52, teeth: 14, label: 'M' },
+    { radius: 66, teeth: 18, label: 'L' },
+    { radius: 82, teeth: 22, label: 'XL' }
+  ];
+
+  const CHALLENGES = [
+    {
+      name: 'One Bridge',
+      goal: 'Connect the green driver to the blue target using exactly 1 free gear.',
+      stock: [1, 2],
+      setup() {
+        addFixedGear(window.innerWidth * 0.28, window.innerHeight * 0.48, 1, 'driver');
+        addFixedGear(window.innerWidth * 0.72, window.innerHeight * 0.48, 1, 'target');
+      },
+      check() {
+        const placed = movableGears();
+        if (placed.length !== 1) return fail('Use exactly one extra gear.');
+        return checkConnected('Bridge built!');
+      }
+    },
+    {
+      name: 'Same Direction',
+      goal: 'Make the blue target spin in the SAME direction as the green driver.',
+      stock: [0, 1, 2],
+      setup() {
+        addFixedGear(window.innerWidth * 0.22, window.innerHeight * 0.5, 2, 'driver');
+        addFixedGear(window.innerWidth * 0.78, window.innerHeight * 0.5, 0, 'target');
+      },
+      check() {
+        if (!ensureConnected()) return fail('Driver and target are not connected.');
+        const parityEven = shortestPathParity() % 2 === 0;
+        if (!parityEven) return fail('Target spins opposite. Use an even number of gear links.');
+        return success('Nice — same direction achieved!');
+      }
+    },
+    {
+      name: 'Speed Up',
+      goal: 'Make the blue target spin FASTER than the green driver.',
+      stock: [3, 1, 0],
+      setup() {
+        addFixedGear(window.innerWidth * 0.25, window.innerHeight * 0.52, 3, 'driver');
+        addFixedGear(window.innerWidth * 0.74, window.innerHeight * 0.5, 0, 'target');
+      },
+      check() {
+        if (!ensureConnected()) return fail('Connect the train first.');
+        const ratio = calculateTargetRatio();
+        if (ratio <= 1.01) return fail('Target is not faster yet. Use a smaller target or bigger driver chain.');
+        return success(`Great — target is ${ratio.toFixed(2)}× faster!`);
+      }
+    },
+    {
+      name: 'Slow Down',
+      goal: 'Make the blue target spin SLOWER than the green driver.',
+      stock: [0, 1, 3],
+      setup() {
+        addFixedGear(window.innerWidth * 0.25, window.innerHeight * 0.5, 0, 'driver');
+        addFixedGear(window.innerWidth * 0.75, window.innerHeight * 0.5, 3, 'target');
+      },
+      check() {
+        if (!ensureConnected()) return fail('Connect the train first.');
+        const ratio = calculateTargetRatio();
+        if (ratio >= 0.99) return fail('Target is not slower yet.');
+        return success(`Good — target is ${ratio.toFixed(2)}× speed.`);
+      }
+    },
+    {
+      name: 'Use Them All',
+      goal: 'Build one working chain and use ALL gears from the tray.',
+      stock: [0, 1, 1, 2],
+      setup() {
+        addFixedGear(window.innerWidth * 0.18, window.innerHeight * 0.52, 2, 'driver');
+        addFixedGear(window.innerWidth * 0.82, window.innerHeight * 0.48, 2, 'target');
+      },
+      check() {
+        if (tray.children.length !== 0) return fail('Place all tray gears on the board.');
+        return checkConnected('Full machine completed!');
+      }
+    }
+  ];
+
+  let gears = [];
+  let gearIdCounter = 0;
+  let zCounter = 1;
+  let isRunning = false;
+  let animFrame = null;
+  let challengeIndex = 0;
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.remove('show');
+    void toast.offsetWidth;
+    toast.classList.add('show');
+  }
+
+  function createGearSVG(radius, numTeeth, color, role) {
+    const toothHeight = radius * 0.18;
+    const innerRadius = radius - toothHeight;
+    const outerRadius = radius + toothHeight;
+    const holeRadius = radius * 0.2;
+    const size = (outerRadius + 4) * 2;
+    const cx = size / 2;
+    const cy = size / 2;
+    let pathD = '';
+    for (let i = 0; i < numTeeth; i++) {
+      const angle = (i / numTeeth) * Math.PI * 2;
+      const nextAngle = ((i + 1) / numTeeth) * Math.PI * 2;
+      const toothStart = angle + 0.02;
+      const toothEnd = angle + (nextAngle - angle) * 0.45;
+      const x1 = cx + Math.cos(toothStart) * innerRadius;
+      const y1 = cy + Math.sin(toothStart) * innerRadius;
+      const x2 = cx + Math.cos(toothStart + 0.03) * outerRadius;
+      const y2 = cy + Math.sin(toothStart + 0.03) * outerRadius;
+      const x3 = cx + Math.cos(toothEnd - 0.03) * outerRadius;
+      const y3 = cy + Math.sin(toothEnd - 0.03) * outerRadius;
+      const x4 = cx + Math.cos(toothEnd) * innerRadius;
+      const y4 = cy + Math.sin(toothEnd) * innerRadius;
+      if (i === 0) pathD += `M ${x1} ${y1} `;
+      pathD += `L ${x2} ${y2} L ${x3} ${y3} L ${x4} ${y4} `;
+      const x5 = cx + Math.cos(nextAngle - 0.02) * innerRadius;
+      const y5 = cy + Math.sin(nextAngle - 0.02) * innerRadius;
+      pathD += `A ${innerRadius} ${innerRadius} 0 0 1 ${x5} ${y5} `;
+    }
+    pathD += 'Z';
+    const ring = role === 'driver' ? '#34d399' : role === 'target' ? '#60a5fa' : color.accent;
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <defs>
+        <radialGradient id="grad-${gearIdCounter}" cx="35%" cy="30%" r="65%">
+          <stop offset="0%" stop-color="${color.accent}" />
+          <stop offset="100%" stop-color="${color.body}" />
+        </radialGradient>
+      </defs>
+      <path d="${pathD}" fill="url(#grad-${gearIdCounter})" stroke="${color.teeth}" stroke-width="1.5"/>
+      <circle cx="${cx}" cy="${cy}" r="${radius * 0.83}" fill="none" stroke="${ring}" stroke-width="5" opacity="0.9"/>
+      <circle cx="${cx}" cy="${cy}" r="${holeRadius + 4}" fill="${color.teeth}" opacity="0.8"/>
+      <circle cx="${cx}" cy="${cy}" r="${holeRadius}" fill="#111827"/>
+    </svg>`;
+  }
+
+  function addGear(x, y, sizeIdx, role = 'normal', fixed = false) {
+    const size = GEAR_SIZES[sizeIdx];
+    const color = role === 'driver'
+      ? { body: '#10b981', teeth: '#047857', accent: '#a7f3d0' }
+      : role === 'target'
+      ? { body: '#60a5fa', teeth: '#1d4ed8', accent: '#bfdbfe' }
+      : COLORS[gearIdCounter % COLORS.length];
+    const id = gearIdCounter++;
+    const el = document.createElement('div');
+    el.className = `gear ${role === 'driver' ? 'driver' : ''} ${role === 'target' ? 'target' : ''} ${fixed ? 'locked' : ''}`;
+    el.style.zIndex = zCounter++;
+    el.innerHTML = createGearSVG(size.radius, size.teeth, color, role);
+
+    const svgSize = (size.radius * 1.18 + 4) * 2;
+    el.style.width = svgSize + 'px';
+    el.style.height = svgSize + 'px';
+    el.style.marginLeft = (-svgSize / 2) + 'px';
+    el.style.marginTop = (-svgSize / 2) + 'px';
+    canvas.appendChild(el);
+
+    const gear = { id, el, x, y, radius: size.radius, outerRadius: size.radius * 1.18, teeth: size.teeth, sizeIdx, angle: 0, angularVelocity: 0, meshes: [], role, fixed, lastVelocity: 0 };
+    el._gear = gear;
+    gears.push(gear);
+    updateGearTransform(gear);
+    if (!fixed) setupGearDrag(gear);
+    return gear;
+  }
+
+  function addFixedGear(x, y, sizeIdx, role) {
+    return addGear(x, y, sizeIdx, role, true);
+  }
+
+  function updateGearTransform(gear) {
+    gear.el.style.transform = `translate(${gear.x}px, ${gear.y}px) rotate(${gear.angle}deg)`;
+  }
+
+  function movableGears() {
+    return gears.filter(g => !g.fixed);
+  }
+
+  function effectiveRadius(gear) { return gear.outerRadius; }
+  function meshDistance(a, b) { return effectiveRadius(a) + effectiveRadius(b) - (a.radius * 0.12 + b.radius * 0.12); }
+
+  function checkMeshing() {
+    gears.forEach(g => { g.meshes = []; });
+    for (let i = 0; i < gears.length; i++) {
+      for (let j = i + 1; j < gears.length; j++) {
+        const g1 = gears[i], g2 = gears[j];
+        const dx = g2.x - g1.x, dy = g2.y - g1.y;
+        const dist = Math.hypot(dx, dy);
+        const ideal = meshDistance(g1, g2);
+        const tolerance = Math.min(g1.radius, g2.radius) * 0.34;
+        if (Math.abs(dist - ideal) < tolerance) {
+          g1.meshes.push(g2); g2.meshes.push(g1);
+        }
+      }
+    }
+  }
+
+  function snapGear(gear) {
+    for (const other of gears) {
+      if (other.id === gear.id) continue;
+      const dx = gear.x - other.x, dy = gear.y - other.y;
+      const dist = Math.hypot(dx, dy);
+      const ideal = meshDistance(gear, other);
+      const snapRange = Math.min(gear.radius, other.radius) * 0.55;
+      if (Math.abs(dist - ideal) < snapRange && dist > 0) {
+        const ang = Math.atan2(dy, dx);
+        gear.x = other.x + Math.cos(ang) * ideal;
+        gear.y = other.y + Math.sin(ang) * ideal;
+        updateGearTransform(gear);
+        break;
+      }
+    }
+    checkMeshing();
+  }
+
+  function setupGearDrag(gear) {
+    let dragging = false, offsetX = 0, offsetY = 0;
+    gear.el.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      dragging = true;
+      gear.el.setPointerCapture(e.pointerId);
+      offsetX = e.clientX - gear.x;
+      offsetY = e.clientY - gear.y;
+      gear.el.classList.add('dragging');
+      gear.el.style.zIndex = zCounter++;
+    });
+    gear.el.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      e.preventDefault();
+      gear.x = e.clientX - offsetX;
+      gear.y = e.clientY - offsetY;
+      updateGearTransform(gear);
+      checkMeshing();
+      updateStatus('Building');
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      gear.el.classList.remove('dragging');
+      snapGear(gear);
+      updatePlaced();
+    };
+    gear.el.addEventListener('pointerup', end);
+    gear.el.addEventListener('pointercancel', end);
+  }
+
+  function findByRole(role) { return gears.find(g => g.role === role); }
+
+  function ensureConnected() {
+    checkMeshing();
+    const start = findByRole('driver');
+    const target = findByRole('target');
+    if (!start || !target) return false;
+    const visited = new Set();
+    const queue = [start];
+    while (queue.length) {
+      const cur = queue.shift();
+      if (cur.id === target.id) return true;
+      if (visited.has(cur.id)) continue;
+      visited.add(cur.id);
+      for (const next of cur.meshes) if (!visited.has(next.id)) queue.push(next);
+    }
+    return false;
+  }
+
+  function shortestPathParity() {
+    checkMeshing();
+    const start = findByRole('driver');
+    const target = findByRole('target');
+    const queue = [[start, 0]];
+    const visited = new Set();
+    while (queue.length) {
+      const [cur, d] = queue.shift();
+      if (!cur || visited.has(cur.id)) continue;
+      if (cur.id === target.id) return d;
+      visited.add(cur.id);
+      for (const next of cur.meshes) queue.push([next, d + 1]);
+    }
+    return Infinity;
+  }
+
+  function calculateTargetRatio() {
+    const parity = shortestPathParity();
+    if (!isFinite(parity)) return 0;
+    const driver = findByRole('driver');
+    const target = findByRole('target');
+    return driver.teeth / target.teeth;
+  }
+
+  function success(text) {
+    updateStatus('Solved');
+    showToast('🎉 Challenge clear!');
+    statusLabel.textContent = 'Solved';
+    goalText.textContent = text;
+    return true;
+  }
+  function fail(text) {
+    updateStatus('Not yet');
+    showToast('🛠️ Keep tweaking');
+    statusLabel.textContent = 'Not yet';
+    goalText.textContent = CHALLENGES[challengeIndex].goal + ' — ' + text;
+    return false;
+  }
+  function checkConnected(text) {
+    if (!ensureConnected()) return fail('Driver and target are not meshed into one train.');
+    return success(text);
+  }
+
+  function updatePlaced() { placedLabel.textContent = String(movableGears().length); }
+  function updateStatus(text) { statusLabel.textContent = text; }
+
+  function populateTray(stock) {
+    tray.innerHTML = '';
+    stock.forEach((sizeIdx, i) => {
+      const item = document.createElement('div');
+      const size = GEAR_SIZES[sizeIdx];
+      item.className = 'tray-item';
+      item.innerHTML = `⚙️ ${size.label}<small>${size.teeth} teeth</small>`;
+      item.addEventListener('click', () => {
+        const angle = (i + Math.random()) * 0.9;
+        const x = window.innerWidth * 0.5 + Math.cos(angle) * 40;
+        const y = window.innerHeight * 0.58 + Math.sin(angle) * 24;
+        addGear(x, y, sizeIdx);
+        item.remove();
+        updatePlaced();
+        updateStatus('Building');
+      }, { once: true });
+      tray.appendChild(item);
+    });
+  }
+
+  function clearBoard() {
+    if (animFrame) cancelAnimationFrame(animFrame);
+    animFrame = null;
+    isRunning = false;
+    gears.forEach(g => g.el.remove());
+    gears = [];
+    gearIdCounter = 0;
+  }
+
+  function loadChallenge(index) {
+    clearBoard();
+    challengeIndex = (index + CHALLENGES.length) % CHALLENGES.length;
+    const ch = CHALLENGES[challengeIndex];
+    goalText.textContent = ch.goal;
+    levelLabel.textContent = `${challengeIndex + 1} · ${ch.name}`;
+    updateStatus('Waiting');
+    populateTray(ch.stock);
+    ch.setup();
+    updatePlaced();
+  }
+
+  function propagateRotation(gear, visited) {
+    visited.add(gear.id);
+    for (const other of gear.meshes) {
+      if (visited.has(other.id)) continue;
+      other.angularVelocity = -gear.angularVelocity * (gear.teeth / other.teeth);
+      other.angle += other.angularVelocity;
+      other.lastVelocity = other.angularVelocity;
+      updateGearTransform(other);
+      propagateRotation(other, visited);
+    }
+  }
+
+  function simulate() {
+    if (!isRunning) return;
+    checkMeshing();
+    const driver = findByRole('driver');
+    if (driver) {
+      driver.angularVelocity = 1.5;
+      driver.angle += driver.angularVelocity;
+      updateGearTransform(driver);
+      propagateRotation(driver, new Set());
+    }
+    animFrame = requestAnimationFrame(simulate);
+  }
+
+  document.getElementById('runBtn').addEventListener('click', () => {
+    isRunning = !isRunning;
+    document.getElementById('runBtn').textContent = isRunning ? '⏸️ Pause' : '▶️ Run';
+    if (isRunning) simulate(); else if (animFrame) cancelAnimationFrame(animFrame);
+  });
+  document.getElementById('checkBtn').addEventListener('click', () => CHALLENGES[challengeIndex].check());
+  document.getElementById('resetBtn').addEventListener('click', () => loadChallenge(challengeIndex));
+  document.getElementById('nextBtn').addEventListener('click', () => loadChallenge(challengeIndex + 1));
+
+  loadChallenge(0);
+})();
+</script>
+</body>
+</html>
